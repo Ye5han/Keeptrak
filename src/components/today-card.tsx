@@ -13,6 +13,7 @@ import { useCelebrate } from '@/components/celebrate';
 import { planner } from '@/lib/ai';
 import { canRest, localDay } from '@/lib/discipline';
 import { useGoals } from '@/lib/goals-store';
+import { useGuide } from '@/lib/guide';
 import { formatMinutes, nextStep } from '@/lib/progress';
 import { fonts, goalColor, useColors, type Colors } from '@/lib/theme';
 import type { Feeling, Goal, Step } from '@/lib/types';
@@ -31,6 +32,7 @@ export function TodayCard({ goal, today: ctx }: { goal: Goal; today: TodayContex
   const { toggleStep, toggleEffortToday, toggleRestToday, reflect } = useGoals();
   const colors = useColors();
   const celebrate = useCelebrate();
+  const guide = useGuide();
   const tint = goalColor(colors, goal.id);
   const [justDone, setJustDone] = useState<{ milestoneId: string; step: Step } | null>(null);
   const [note, setNote] = useState('');
@@ -43,10 +45,13 @@ export function TodayCard({ goal, today: ctx }: { goal: Goal; today: TodayContex
   const littleToday = (goal.effortDays ?? []).includes(today);
   const restingToday = (goal.restDays ?? []).includes(today);
   const movedToday = tickedToday || littleToday;
+  const hasHistory = steps.some((s) => s.doneAt) || (goal.effortDays ?? []).length > 0;
   const reflected = justDone ? steps.find((s) => s.id === justDone.step.id) : undefined;
 
   /** Celebrate a goal moving forward today (only the first time today for this goal). */
   const cheer = (what: string) => {
+    // First move of the day gets a spoken line; a comeback after a gap gets a warmer one.
+    guide.play(movedToday ? 'tick' : ctx.streakDays === 0 && !ctx.streakToday && hasHistory ? 'comeback' : 'firstTick');
     const moved = movedToday ? ctx.moved : ctx.moved + 1;
     const streakDays = ctx.streakToday ? ctx.streakDays : ctx.streakDays + 1;
     celebrate({
@@ -62,7 +67,12 @@ export function TodayCard({ goal, today: ctx }: { goal: Goal; today: TodayContex
     const finishesMilestone = milestone.steps.every((s) => s.id === step.id || s.doneAt);
     toggleStep(goal.id, milestone.id, step.id);
     setJustDone({ milestoneId: milestone.id, step });
-    if (finishesMilestone) {
+    const finishesGoal = steps.every((s) => s.id === step.id || s.doneAt);
+    if (finishesGoal) {
+      guide.play('goalDone');
+      celebrate({ kind: 'milestone', title: 'Goal complete', sub: goal.title });
+    } else if (finishesMilestone) {
+      guide.play('milestone');
       const index = goal.milestones.findIndex((m) => m.id === milestone.id);
       celebrate({
         kind: 'milestone',
@@ -253,7 +263,10 @@ export function TodayCard({ goal, today: ctx }: { goal: Goal; today: TodayContex
           />
         )}
         {!movedToday && canRest(goal) && (
-          <Chip colors={colors} tint={tint} label="Rest day" active={false} onPress={() => toggleRestToday(goal.id)} />
+          <Chip colors={colors} tint={tint} label="Rest day" active={false} onPress={() => {
+              guide.play('rest');
+              toggleRestToday(goal.id);
+            }} />
         )}
       </View>
     </View>
