@@ -7,7 +7,7 @@ import { Gauge } from '@/components/gauge';
 import { ProgressBar } from '@/components/progress-bar';
 import { useGoals } from '@/lib/goals-store';
 import { formatMinutes, formatTargetDate, goalProgress, milestoneProgress, nextStep } from '@/lib/progress';
-import { useColors } from '@/lib/theme';
+import { fonts, useColors } from '@/lib/theme';
 import type { Milestone } from '@/lib/types';
 
 export default function GoalScreen() {
@@ -194,7 +194,7 @@ function MilestoneCard({ goalId, milestone }: { goalId: string; milestone: Miles
 const styles = StyleSheet.create({
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   page: { padding: 16, gap: 14, paddingBottom: 48 },
-  title: { fontSize: 24, fontWeight: '700' },
+  title: { fontSize: 26, fontFamily: fonts.display },
   why: { fontSize: 15, marginTop: -6 },
   gaugeRow: { alignItems: 'center', gap: 8, marginVertical: 8 },
   meta: { fontSize: 14 },

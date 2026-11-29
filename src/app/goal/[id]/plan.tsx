@@ -5,7 +5,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, 
 import { planner, type DraftMilestone, type GoalInput, type PlanAnswer, type PlanQuestion } from '@/lib/ai';
 import { useGoals } from '@/lib/goals-store';
 import { formatMinutes } from '@/lib/progress';
-import { useColors, type Colors } from '@/lib/theme';
+import { fonts, useColors, type Colors } from '@/lib/theme';
 
 type Phase =
   | { kind: 'loadingQuestions' }
@@ -194,7 +194,7 @@ const styles = StyleSheet.create({
   loadingHint: { marginTop: 6, fontSize: 13 },
   page: { padding: 20, gap: 14, paddingBottom: 48 },
   counter: { fontSize: 13 },
-  question: { fontSize: 22, fontWeight: '700' },
+  question: { fontSize: 24, fontFamily: fonts.display },
   options: { gap: 10, marginTop: 4 },
   option: { borderWidth: 1, borderRadius: 12, paddingVertical: 14, paddingHorizontal: 16 },
   optionText: { fontSize: 16 },
