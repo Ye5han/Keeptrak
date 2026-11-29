@@ -64,3 +64,14 @@ Optional: set a secret `KEEPTRAK_MODEL` to change which Claude model is used (de
 - Music cues in `assets/sounds/` are original, made by `python3 scripts/make-sounds.py`.
 - The guide's lines live in `SCRIPT` in `src/lib/guide.tsx`. For now the phone's own text-to-speech reads them.
 - People can turn music and the voice off in Settings (the moon or sun button on the home screen).
+
+## Installable Android app (EAS Build)
+
+Builds run on Expo's servers (free tier is fine for a beta). On your computer, in the Keeptrak folder:
+
+1. `npx eas-cli login` (use your free expo.dev account)
+2. `npx eas-cli build:configure` the first time only (links the app to your Expo account; say yes to the prompts)
+3. `npx eas-cli build -p android --profile preview`
+
+When it finishes (about 10 to 20 minutes) you get a link and a QR code for an `.apk` file. Open it on an Android phone to install, and share the same link with testers.
+For Google Play later: `npx eas-cli build -p android --profile production` makes the `.aab` file Play needs. Bump `android.versionCode` in `app.json` for every Play upload.
