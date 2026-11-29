@@ -106,3 +106,42 @@ export function disciplineScore(goals: Goal[], now: Date = new Date()): Discipli
 
   return { ratio, band: ratio === null ? null : bandOf(ratio), days: results, today: { hit: hitToday, active: openToday.length } };
 }
+
+export type Streak = {
+  /** Days in a row with at least one goal moved forward (or a planned rest day). */
+  days: number;
+  /** True once something has been done today. */
+  today: boolean;
+};
+
+/**
+ * Streak: count back day by day. A day keeps the streak if any goal moved forward (a tick or
+ * "Did a little") or a rest day was taken. Today only adds to the streak once something is done,
+ * and an unfinished today never breaks it.
+ */
+export function streak(goals: Goal[], now: Date = new Date()): Streak {
+  const kept = new Set<string>();
+  for (const goal of goals) {
+    for (const m of goal.milestones) {
+      for (const s of m.steps) if (s.doneAt) kept.add(localDay(new Date(s.doneAt)));
+    }
+    for (const d of goal.effortDays ?? []) kept.add(d);
+    for (const d of goal.restDays ?? []) kept.add(d);
+  }
+  const todayKey = localDay(now);
+  const doneToday = kept.has(todayKey);
+  let count = 0;
+  for (let i = doneToday ? 0 : 1; i < 3650; i++) {
+    const d = localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - i));
+    if (!kept.has(d)) break;
+    count++;
+  }
+  return { days: count, today: doneToday };
+}
+
+/** True if a goal moved forward today (a tick or "Did a little"). */
+export function movedToday(goal: Goal, now: Date = new Date()): boolean {
+  const today = localDay(now);
+  const ticked = goal.milestones.some((m) => m.steps.some((s) => s.doneAt && localDay(new Date(s.doneAt)) === today));
+  return ticked || (goal.effortDays ?? []).includes(today);
+}

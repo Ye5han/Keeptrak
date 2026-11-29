@@ -1,7 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
-import { useColors } from '@/lib/theme';
+import { fonts, useColors } from '@/lib/theme';
 
 type Props = { ratio: number; size?: number; label?: string; color?: string; centerText?: string };
 
@@ -41,7 +41,7 @@ export function Gauge({ ratio, size = 160, label, color: colorOverride, centerTe
         )}
       </Svg>
       <View style={[styles.center, { top: height - size * 0.28 }]}>
-        <Text style={{ color: colors.text, fontSize: size * 0.2, fontWeight: '700' }}>{centerText ?? `${percent}%`}</Text>
+        <Text style={{ color: colors.text, fontSize: size * 0.2, fontFamily: fonts.display }}>{centerText ?? `${percent}%`}</Text>
       </View>
     </View>
   );

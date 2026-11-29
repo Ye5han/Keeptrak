@@ -1,12 +1,20 @@
 import { Link } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 
+import { useCelebrate } from '@/components/celebrate';
+import { planner } from '@/lib/ai';
 import { canRest, localDay } from '@/lib/discipline';
 import { useGoals } from '@/lib/goals-store';
-import { planner } from '@/lib/ai';
 import { formatMinutes, nextStep } from '@/lib/progress';
-import { useColors, type Colors } from '@/lib/theme';
+import { fonts, goalColor, useColors, type Colors } from '@/lib/theme';
 import type { Feeling, Goal, Step } from '@/lib/types';
 
 const FEELINGS: { value: Feeling; label: string }[] = [
@@ -15,10 +23,15 @@ const FEELINGS: { value: Feeling; label: string }[] = [
   { value: 'hard', label: 'Hard' },
 ];
 
-/** One goal's next action for today: tick it, log a little effort, or take a rest day. */
-export function TodayCard({ goal }: { goal: Goal }) {
+/** How today looks across all goals, so a tick can say "that's 2 of 3". */
+export type TodayContext = { open: number; moved: number; streakDays: number; streakToday: boolean };
+
+/** One goal's next step for today: tick it, log a little effort, or take a rest day. */
+export function TodayCard({ goal, today: ctx }: { goal: Goal; today: TodayContext }) {
   const { toggleStep, toggleEffortToday, toggleRestToday, reflect } = useGoals();
   const colors = useColors();
+  const celebrate = useCelebrate();
+  const tint = goalColor(colors, goal.id);
   const [justDone, setJustDone] = useState<{ milestoneId: string; step: Step } | null>(null);
   const [note, setNote] = useState('');
   const [tiny, setTiny] = useState<{ stepId: string; text: string | null } | null>(null);
@@ -32,16 +45,48 @@ export function TodayCard({ goal }: { goal: Goal }) {
   const movedToday = tickedToday || littleToday;
   const reflected = justDone ? steps.find((s) => s.id === justDone.step.id) : undefined;
 
-  const card = [styles.card, { backgroundColor: colors.card, borderColor: movedToday ? colors.green : colors.border }];
+  /** Celebrate a goal moving forward today (only the first time today for this goal). */
+  const cheer = (what: string) => {
+    const moved = movedToday ? ctx.moved : ctx.moved + 1;
+    const streakDays = ctx.streakToday ? ctx.streakDays : ctx.streakDays + 1;
+    celebrate({
+      kind: 'step',
+      title: moved >= ctx.open ? 'That’s everything for today' : `Nice, that’s ${moved} of ${ctx.open}`,
+      sub: `${what} · ${streakDays} day streak`,
+    });
+  };
+
+  const onDone = () => {
+    if (!next) return;
+    const { milestone, step } = next;
+    const finishesMilestone = milestone.steps.every((s) => s.id === step.id || s.doneAt);
+    toggleStep(goal.id, milestone.id, step.id);
+    setJustDone({ milestoneId: milestone.id, step });
+    if (finishesMilestone) {
+      const index = goal.milestones.findIndex((m) => m.id === milestone.id);
+      celebrate({
+        kind: 'milestone',
+        title: milestone.title,
+        sub: `${goal.title} · milestone ${index + 1} of ${goal.milestones.length}`,
+      });
+    } else {
+      cheer('Step done');
+    }
+  };
 
   const header = (
     <View style={styles.header}>
+      <View style={[styles.dot, { backgroundColor: tint }]} />
       <Text style={[styles.goalTitle, { color: colors.muted }]} numberOfLines={1}>
         {goal.title}
       </Text>
-      {movedToday && <Text style={[styles.badge, { color: colors.green }]}>✓ Moved forward today</Text>}
+      {movedToday && (
+        <Text style={[styles.badge, { color: tint, borderColor: tint }]}>✓ Today</Text>
+      )}
     </View>
   );
+
+  const card = [styles.card, { backgroundColor: colors.card }];
 
   if (steps.length === 0) {
     return (
@@ -61,181 +106,254 @@ export function TodayCard({ goal }: { goal: Goal }) {
       <View style={card}>
         {header}
         <Text style={[styles.stepTitle, { color: colors.text }]}>Resting today</Text>
-        <Text style={{ color: colors.muted, fontSize: 14 }}>This won't count against your discipline score.</Text>
-        <SmallButton colors={colors} label="Undo rest day" onPress={() => toggleRestToday(goal.id)} />
+        <Text style={[styles.meta, { color: colors.muted }]}>Your streak is safe. Back at it tomorrow.</Text>
+        <TextButton colors={colors} label="Undo rest day" onPress={() => toggleRestToday(goal.id)} />
       </View>
     );
   }
 
+  if (justDone && reflected) {
+    return (
+      <View style={card}>
+        {header}
+        <View style={styles.stepRow}>
+          <Tick color={tint} done onPress={() => {}} label="Done" />
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.stepTitle, styles.struck, { color: colors.muted }]}>{reflected.title}</Text>
+            <Text style={[styles.meta, { color: colors.text }]}>How did it feel?</Text>
+          </View>
+        </View>
+        <View style={styles.row}>
+          {FEELINGS.map((f) => (
+            <Chip
+              key={f.value}
+              colors={colors}
+              tint={tint}
+              label={f.label}
+              active={reflected.feeling === f.value}
+              onPress={() => reflect(goal.id, reflected.id, { feeling: f.value })}
+            />
+          ))}
+        </View>
+        <TextInput
+          style={[styles.noteInput, { color: colors.text, backgroundColor: colors.raised }]}
+          value={note}
+          onChangeText={setNote}
+          placeholder="Add a note (optional)"
+          placeholderTextColor={colors.muted}
+          onSubmitEditing={() => {
+            reflect(goal.id, reflected.id, { note: note.trim() });
+            setJustDone(null);
+            setNote('');
+          }}
+        />
+        {reflected.feeling === 'hard' && (
+          <Link href={{ pathname: '/goal/[id]/plan', params: { id: goal.id } }} asChild>
+            <Pressable accessibilityRole="button">
+              <Text style={[styles.meta, { color: colors.accent }]}>Steps feeling too big? Redo the plan with smaller steps →</Text>
+            </Pressable>
+          </Link>
+        )}
+        <TextButton
+          colors={colors}
+          label={next ? 'Show my next step' : 'Close'}
+          onPress={() => {
+            if (note.trim()) reflect(goal.id, reflected.id, { note: note.trim() });
+            setJustDone(null);
+            setNote('');
+          }}
+        />
+      </View>
+    );
+  }
+
+  if (!next) {
+    return (
+      <View style={card}>
+        {header}
+        <Text style={[styles.stepTitle, { color: colors.green }]}>Goal complete. Every step is done.</Text>
+      </View>
+    );
+  }
+
+  const showingTiny = tiny && tiny.stepId === next.step.id;
+
   return (
     <View style={card}>
       {header}
-
-      {justDone && reflected ? (
-        <View style={{ gap: 10 }}>
-          <Text style={[styles.stepTitle, { color: colors.text }]}>Nice. How did "{reflected.title}" feel?</Text>
-          <View style={styles.row}>
-            {FEELINGS.map((f) => (
-              <Chip
-                key={f.value}
-                colors={colors}
-                label={f.label}
-                active={reflected.feeling === f.value}
-                onPress={() => reflect(goal.id, reflected.id, { feeling: f.value })}
-              />
-            ))}
-          </View>
-          <View style={[styles.noteRow, { borderColor: colors.border }]}>
-            <TextInput
-              style={[styles.noteInput, { color: colors.text }]}
-              value={note}
-              onChangeText={setNote}
-              placeholder="Add a note (optional)"
-              placeholderTextColor={colors.muted}
-              onSubmitEditing={() => {
-                reflect(goal.id, reflected.id, { note: note.trim() });
-                setJustDone(null);
-                setNote('');
-              }}
-            />
-          </View>
-          {reflected.feeling === 'hard' && (
-            <Link href={{ pathname: '/goal/[id]/plan', params: { id: goal.id } }} asChild>
-              <Pressable accessibilityRole="button">
-                <Text style={{ color: colors.accent, fontSize: 14 }}>
-                  Steps feeling too big? Redo the plan with smaller steps →
-                </Text>
-              </Pressable>
-            </Link>
-          )}
-          <SmallButton
-            colors={colors}
-            label={next ? 'Done, show my next step' : 'Done'}
-            onPress={() => {
-              if (note.trim()) reflect(goal.id, reflected.id, { note: note.trim() });
-              setJustDone(null);
-              setNote('');
-            }}
-          />
+      <View style={styles.stepRow}>
+        <Tick color={tint} done={false} onPress={onDone} label={`Mark "${next.step.title}" done`} />
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={[styles.stepTitle, { color: colors.text }]}>{next.step.title}</Text>
+          {next.step.minutes || next.step.doneCheck ? (
+            <Text style={[styles.meta, { color: colors.muted }]}>
+              {[formatMinutes(next.step.minutes), next.step.doneCheck && `Done when: ${next.step.doneCheck}`]
+                .filter(Boolean)
+                .join(' · ')}
+            </Text>
+          ) : null}
         </View>
-      ) : next ? (
-        <View style={{ gap: 10 }}>
-          <View>
-            <Text style={[styles.stepTitle, { color: colors.text }]}>{next.step.title}</Text>
-            {next.step.doneCheck || next.step.minutes ? (
-              <Text style={{ color: colors.muted, fontSize: 13 }}>
-                {[formatMinutes(next.step.minutes), next.step.doneCheck && `Done when: ${next.step.doneCheck}`]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </Text>
-            ) : null}
-          </View>
-          {tiny && tiny.stepId === next.step.id && (
-            <View style={[styles.tiny, { backgroundColor: colors.background, borderColor: colors.border }]}>
-              <Text style={[styles.tinyLabel, { color: colors.muted }]}>5-MINUTE VERSION</Text>
-              <Text style={{ color: colors.text, fontSize: 15 }}>{tiny.text ?? 'Shrinking this step…'}</Text>
-              {tiny.text && (
-                <View style={styles.row}>
-                  <Chip
-                    colors={colors}
-                    label={littleToday ? '✓ Did it' : 'Did it'}
-                    active={littleToday}
-                    onPress={() => toggleEffortToday(goal.id)}
-                  />
-                  <Pressable onPress={() => setTiny(null)} accessibilityRole="button" hitSlop={6}>
-                    <Text style={{ color: colors.muted, fontSize: 14 }}>Hide</Text>
-                  </Pressable>
-                </View>
-              )}
-            </View>
-          )}
-          <View style={styles.row}>
-            <Pressable
-              onPress={() => {
-                toggleStep(goal.id, next.milestone.id, next.step.id);
-                setJustDone({ milestoneId: next.milestone.id, step: next.step });
-              }}
-              accessibilityRole="button"
-              style={[styles.primary, { backgroundColor: colors.accent }]}>
-              <Text style={styles.primaryText}>✓ Done</Text>
-            </Pressable>
-            <Chip
-              colors={colors}
-              label={littleToday ? '✓ Did a little' : 'Did a little'}
-              active={littleToday}
-              onPress={() => toggleEffortToday(goal.id)}
-            />
-            {!(tiny && tiny.stepId === next.step.id) && (
+      </View>
+
+      {showingTiny && (
+        <View style={[styles.tiny, { backgroundColor: colors.raised }]}>
+          <Text style={[styles.tinyLabel, { color: tint }]}>5-minute version</Text>
+          <Text style={[styles.tinyText, { color: colors.text }]}>{tiny.text ?? 'Shrinking this step…'}</Text>
+          {tiny.text && (
+            <View style={styles.row}>
               <Chip
                 colors={colors}
-                label="5-min version"
-                active={false}
+                tint={tint}
+                label={littleToday ? '✓ Did it' : 'Did it'}
+                active={littleToday}
                 onPress={() => {
-                  setTiny({ stepId: next.step.id, text: null });
-                  planner
-                    .shrinkStep(
-                      {
-                        title: goal.title,
-                        why: goal.why,
-                        context: goal.context,
-                        targetDate: goal.targetDate,
-                        dailyMinutes: goal.dailyMinutes ?? null,
-                      },
-                      next.step
-                    )
-                    .then((text) => setTiny({ stepId: next.step.id, text }))
-                    .catch(() => setTiny(null));
+                  if (!littleToday) cheer('5-minute version done');
+                  toggleEffortToday(goal.id);
                 }}
               />
-            )}
-            {!movedToday && canRest(goal) && (
-              <Chip colors={colors} label="Rest day" active={false} onPress={() => toggleRestToday(goal.id)} />
-            )}
-          </View>
+              <TextButton colors={colors} label="Hide" muted onPress={() => setTiny(null)} />
+            </View>
+          )}
         </View>
-      ) : (
-        <Text style={[styles.stepTitle, { color: colors.green }]}>Goal complete. Every step is done.</Text>
       )}
+
+      <View style={styles.row}>
+        <Chip
+          colors={colors}
+          tint={tint}
+          label={littleToday ? '✓ Did a little' : 'Did a little'}
+          active={littleToday}
+          onPress={() => {
+            if (!movedToday) cheer('Did a little');
+            toggleEffortToday(goal.id);
+          }}
+        />
+        {!showingTiny && (
+          <Chip
+            colors={colors}
+            tint={tint}
+            label="Low energy? 5-min version"
+            active={false}
+            onPress={() => {
+              setTiny({ stepId: next.step.id, text: null });
+              planner
+                .shrinkStep(
+                  {
+                    title: goal.title,
+                    why: goal.why,
+                    context: goal.context,
+                    targetDate: goal.targetDate,
+                    dailyMinutes: goal.dailyMinutes ?? null,
+                  },
+                  next.step
+                )
+                .then((text) => setTiny({ stepId: next.step.id, text }))
+                .catch(() => setTiny(null));
+            }}
+          />
+        )}
+        {!movedToday && canRest(goal) && (
+          <Chip colors={colors} tint={tint} label="Rest day" active={false} onPress={() => toggleRestToday(goal.id)} />
+        )}
+      </View>
     </View>
   );
 }
 
-function Chip({ colors, label, active, onPress }: { colors: Colors; label: string; active: boolean; onPress: () => void }) {
+/** The big round tick. It squashes and pops when pressed, then fills with the goal's colour. */
+function Tick({ color, done, onPress, label }: { color: string; done: boolean; onPress: () => void; label: string }) {
+  const scale = useSharedValue(1);
+  const fill = useSharedValue(done ? 1 : 0);
+
+  useEffect(() => {
+    if (done) {
+      fill.value = withTiming(1, { duration: 180 });
+      scale.value = withSequence(withTiming(0.82, { duration: 90 }), withSpring(1, { damping: 7, stiffness: 260 }));
+    } else {
+      fill.value = 0;
+    }
+  }, [done, fill, scale]);
+
+  const ring = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+  const inner = useAnimatedStyle(() => ({ opacity: fill.value, transform: [{ scale: 0.4 + 0.6 * fill.value }] }));
+
+  return (
+    <Pressable
+      onPress={done ? undefined : onPress}
+      onPressIn={() => {
+        if (!done) scale.value = withTiming(0.88, { duration: 80 });
+      }}
+      onPressOut={() => {
+        if (!done) scale.value = withSpring(1);
+      }}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: done }}
+      hitSlop={8}>
+      <Animated.View style={[styles.tick, { borderColor: color }, ring]}>
+        <Animated.View style={[styles.tickFill, { backgroundColor: color }, inner]}>
+          <Text style={styles.tickMark}>✓</Text>
+        </Animated.View>
+      </Animated.View>
+    </Pressable>
+  );
+}
+
+function Chip({
+  colors,
+  tint,
+  label,
+  active,
+  onPress,
+}: {
+  colors: Colors;
+  tint: string;
+  label: string;
+  active: boolean;
+  onPress: () => void;
+}) {
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
-      style={[
+      style={({ pressed }) => [
         styles.chip,
-        { borderColor: active ? colors.accent : colors.border, backgroundColor: active ? colors.track : 'transparent' },
+        { backgroundColor: active ? tint : colors.raised, opacity: pressed ? 0.8 : 1 },
       ]}>
-      <Text style={{ color: colors.text, fontSize: 14 }}>{label}</Text>
+      <Text style={[styles.chipText, { color: active ? '#FFFFFF' : colors.text }]}>{label}</Text>
     </Pressable>
   );
 }
 
-function SmallButton({ colors, label, onPress }: { colors: Colors; label: string; onPress: () => void }) {
+function TextButton({ colors, label, onPress, muted }: { colors: Colors; label: string; onPress: () => void; muted?: boolean }) {
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" style={styles.small}>
-      <Text style={{ color: colors.accent, fontSize: 15, fontWeight: '600' }}>{label}</Text>
+    <Pressable onPress={onPress} accessibilityRole="button" style={styles.textButton} hitSlop={6}>
+      <Text style={[styles.textButtonText, { color: muted ? colors.muted : colors.accent }]}>{label}</Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { borderWidth: 1.5, borderRadius: 14, padding: 14, gap: 8 },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-  goalTitle: { fontSize: 13, fontWeight: '600', flex: 1 },
-  badge: { fontSize: 12, fontWeight: '600' },
-  stepTitle: { fontSize: 16, fontWeight: '600' },
+  card: { borderRadius: 22, padding: 14, gap: 12 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  dot: { width: 10, height: 10, borderRadius: 5 },
+  goalTitle: { fontFamily: fonts.bold, fontSize: 13, flex: 1 },
+  badge: { fontFamily: fonts.heavy, fontSize: 12, borderWidth: 1.5, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 1 },
+  stepRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  stepTitle: { fontFamily: fonts.heavy, fontSize: 17, lineHeight: 22 },
+  struck: { textDecorationLine: 'line-through' },
+  meta: { fontFamily: fonts.text, fontSize: 14, lineHeight: 19 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
-  primary: { borderRadius: 20, paddingVertical: 9, paddingHorizontal: 16 },
-  primaryText: { color: '#FFFFFF', fontSize: 14, fontWeight: '600' },
-  chip: { borderWidth: 1, borderRadius: 20, paddingVertical: 8, paddingHorizontal: 14 },
-  noteRow: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 12 },
-  noteInput: { fontSize: 15, paddingVertical: 9 },
-  tiny: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 8 },
-  tinyLabel: { fontSize: 11, fontWeight: '700', letterSpacing: 1 },
-  small: { alignSelf: 'flex-start', paddingVertical: 4 },
+  tick: { width: 46, height: 46, borderRadius: 23, borderWidth: 3.5, alignItems: 'center', justifyContent: 'center' },
+  tickFill: { position: 'absolute', top: -3.5, left: -3.5, width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
+  tickMark: { color: '#FFFFFF', fontSize: 22, fontWeight: '900', marginTop: -1 },
+  chip: { borderRadius: 16, paddingVertical: 8, paddingHorizontal: 12 },
+  chipText: { fontFamily: fonts.bold, fontSize: 13 },
+  noteInput: { fontFamily: fonts.text, fontSize: 15, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
+  tiny: { borderRadius: 16, padding: 12, gap: 8 },
+  tinyLabel: { fontFamily: fonts.heavy, fontSize: 13 },
+  tinyText: { fontFamily: fonts.bold, fontSize: 15, lineHeight: 20 },
+  textButton: { alignSelf: 'flex-start', paddingVertical: 2 },
+  textButtonText: { fontFamily: fonts.heavy, fontSize: 15 },
 });

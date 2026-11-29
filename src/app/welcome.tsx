@@ -18,7 +18,7 @@ import Svg, { Circle, G, Path, Rect } from 'react-native-svg';
 
 import { useGoals } from '@/lib/goals-store';
 import { Logo } from '@/components/logo';
-import { useColors, type Colors } from '@/lib/theme';
+import { fonts, useColors, type Colors } from '@/lib/theme';
 
 const SLIDES = [
   {
@@ -192,9 +192,9 @@ function Art({ kind, colors, scale }: { kind: 'plan' | 'today' | 'gauge'; colors
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   top: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 24, paddingTop: 12 },
-  brand: { fontSize: 18, fontWeight: '700' },
+  brand: { fontSize: 20, fontFamily: fonts.display },
   page: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 28, paddingVertical: 24, gap: 18 },
-  title: { fontSize: 26, fontWeight: '700', textAlign: 'center' },
+  title: { fontSize: 28, fontFamily: fonts.display, textAlign: 'center' },
   body: { fontSize: 16, lineHeight: 23, textAlign: 'center' },
   input: { alignSelf: 'stretch', borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 17 },
   bottom: { paddingHorizontal: 24, paddingTop: 12, paddingBottom: 24, gap: 16 },
