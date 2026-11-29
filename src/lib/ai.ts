@@ -285,7 +285,9 @@ export const samplePlanner: Planner = {
 // The publishable key is safe to ship in the app. The Anthropic key lives only in Supabase secrets.
 const SUPABASE_URL = 'https://kupgwdyygtyqnvgxmlfh.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_LN2q8hLz1dUfWc7rHt1_uA_k0RDuwFW';
-const AI_URL = `${SUPABASE_URL}/functions/v1/plan-ai`;
+// The Supabase dashboard named the deployed function "dynamic-endpoint".
+const AI_FUNCTION = 'dynamic-endpoint';
+const AI_URL = `${SUPABASE_URL}/functions/v1/${AI_FUNCTION}`;
 
 async function callAi<T>(body: object, timeoutMs: number): Promise<T> {
   const controller = new AbortController();
