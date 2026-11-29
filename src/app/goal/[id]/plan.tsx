@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, 
 
 import { planner, type DraftMilestone, type GoalInput, type PlanAnswer, type PlanQuestion } from '@/lib/ai';
 import { useGoals } from '@/lib/goals-store';
+import { useGuide } from '@/lib/guide';
 import { formatMinutes } from '@/lib/progress';
 import { fonts, useColors, type Colors } from '@/lib/theme';
 
@@ -17,6 +18,7 @@ type Phase =
 export default function PlanScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { getGoal, applyPlan } = useGoals();
+  const guide = useGuide();
   const colors = useColors();
   const goal = getGoal(id);
   const [phase, setPhase] = useState<Phase>({ kind: 'loadingQuestions' });
@@ -156,7 +158,10 @@ export default function PlanScreen() {
         colors={colors}
         label="Use this plan"
         onPress={() => {
+          const firstPlan = goal.milestones.every((m) => m.steps.length === 0);
           applyPlan(goal.id, phase.plan);
+          // The spirit guide welcomes a brand-new goal with music and a line.
+          if (firstPlan) guide.play('goalStart');
           router.back();
         }}
       />

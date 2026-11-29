@@ -9,6 +9,7 @@ import { StatusBar } from 'expo-status-bar';
 import { View } from 'react-native';
 
 import { GoalsProvider } from '@/lib/goals-store';
+import { GuideProvider } from '@/lib/guide';
 import { ThemeProvider, fonts, useColors } from '@/lib/theme';
 
 export default function RootLayout() {
@@ -22,7 +23,9 @@ export default function RootLayout() {
 
   return (
     <ThemeProvider>
-      <GoalsProvider>{loaded || error ? <AppStack /> : <Blank />}</GoalsProvider>
+      <GuideProvider>
+        <GoalsProvider>{loaded || error ? <AppStack /> : <Blank />}</GoalsProvider>
+      </GuideProvider>
     </ThemeProvider>
   );
 }

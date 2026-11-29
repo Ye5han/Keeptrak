@@ -58,3 +58,9 @@ To switch it on:
 Or with the Supabase CLI: `supabase secrets set ANTHROPIC_API_KEY=...` then `supabase functions deploy plan-ai --no-verify-jwt`.
 
 Optional: set a secret `KEEPTRAK_MODEL` to change which Claude model is used (default `claude-opus-5-5`).
+
+## Spirit guide (sound)
+
+- Music cues in `assets/sounds/` are original, made by `python3 scripts/make-sounds.py`.
+- The guide's lines live in `SCRIPT` in `src/lib/guide.tsx`. For now the phone's own text-to-speech reads them.
+- People can turn music and the voice off in Settings (the moon or sun button on the home screen).
