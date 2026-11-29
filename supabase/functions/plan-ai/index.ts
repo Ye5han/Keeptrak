@@ -6,7 +6,19 @@
 import Anthropic from "npm:@anthropic-ai/sdk@^1.14.0";
 
 const MODEL = Deno.env.get("KEEPTRAK_MODEL") ?? "claude-opus-5-5";
-const client = new Anthropic({ apiKey: Deno.env.get("ANTHROPIC_API_KEY") });
+// Trim stray spaces or line breaks that sneak in when a key is pasted.
+const API_KEY = (Deno.env.get("ANTHROPIC_API_KEY") ?? "").trim().replace(/^["']|["']$/g, "");
+const client = new Anthropic({ apiKey: API_KEY });
+
+/** Describes the saved key without revealing it, to help fix setup problems. */
+function keyShape(): string {
+  if (!API_KEY) return "ANTHROPIC_API_KEY is empty or missing";
+  const kind = API_KEY.startsWith("sk-ant-api") ? "an API key"
+    : API_KEY.startsWith("sk-ant-admin") ? "an ADMIN key (wrong kind, make a normal API key)"
+    : API_KEY.startsWith("sk-ant-") ? "some other Anthropic token (wrong kind)"
+    : "not an Anthropic key at all";
+  return `ANTHROPIC_API_KEY looks like ${kind}, ${API_KEY.length} characters long`;
+}
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -219,6 +231,11 @@ Deno.serve(async (req) => {
     }
   } catch (err) {
     console.error(err);
+    const status = (err as { status?: number }).status;
+    if (status === 401) {
+      console.error(keyShape());
+      return json({ error: "AI key rejected", hint: keyShape() }, 502);
+    }
     return json({ error: "AI unavailable" }, 502);
   }
 });
